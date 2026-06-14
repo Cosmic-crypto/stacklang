@@ -10,5 +10,13 @@ pub fn main() !void {
     const args: [][:0]u8 = try std.process.argsAlloc(gpa);
     defer std.process.argsFree(gpa, args);
 
-    try compiler.compile(args[1], gpa);
+    if (args.len < 2) {
+        std.log.err("Usage: stacklang <filename.stl>", .{});
+        std.process.exit(1);
+    }
+
+    compiler.compile(args[1], gpa) catch |err| {
+        std.log.err("Compilation failed: {}", .{err});
+        std.process.exit(1);
+    };
 }
