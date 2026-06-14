@@ -7,6 +7,13 @@ pub fn writeCompiled(filename_: []const u8, compedprog: []const u8, allocator: s
         filename_[0 .. filename_.len - 5]
     else
         filename_;
+
+    // Reject path traversal sequences
+    if (std.mem.indexOf(u8, base_name, "..") != null) {
+        std.log.err("Path traversal detected in filename", .{});
+        return error.InvalidFileName;
+    }
+
     const filename = try std.fmt.allocPrint(allocator, "{s}.stlc", .{base_name});
     defer allocator.free(filename);
 

@@ -139,6 +139,15 @@ fn writeInt(list: *std.ArrayList(u8), value: anytype, gpa: std.mem.Allocator) !v
     }
 }
 
+fn readPayload(comptime T: type, data: []const u8, i: usize) !struct { val: T, new_i: usize } {
+    const size = @sizeOf(T);
+    if (i + size > data.len) return error.TruncatedBytecode;
+    var buf: [size]u8 = undefined;
+    @memcpy(buf[0..], data[i..][0..size]);
+    const v = std.mem.readInt(T, &buf, .little);
+    return .{ .val = v, .new_i = i + size };
+}
+
 fn deserialize(data: []const u8, gpa: std.mem.Allocator) ![]vm.Instr {
     var program = std.ArrayList(vm.Instr).initCapacity(gpa, 0) catch @panic("OOM");
     var i: usize = 0;
@@ -153,42 +162,32 @@ fn deserialize(data: []const u8, gpa: std.mem.Allocator) ![]vm.Instr {
             4 => try program.append(gpa, .Pow),
             5 => try program.append(gpa, .Print),
             6 => {
-                var buf: [8]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..8]);
-                const v = std.mem.readInt(usize, &buf, .little);
-                i += 8;
-                try program.append(gpa, .{ .PrintIdx = v });
+                const r = try readPayload(usize, data, i);
+                i = r.new_i;
+                try program.append(gpa, .{ .PrintIdx = r.val });
             },
             7 => try program.append(gpa, .PrintAll),
             8 => try program.append(gpa, .Dup),
             9 => try program.append(gpa, .Pop),
             10 => {
-                var buf: [8]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..8]);
-                const v = std.mem.readInt(usize, &buf, .little);
-                i += 8;
-                try program.append(gpa, .{ .PopIdx = v });
+                const r = try readPayload(usize, data, i);
+                i = r.new_i;
+                try program.append(gpa, .{ .PopIdx = r.val });
             },
             11 => {
-                var buf: [4]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..4]);
-                const v = std.mem.readInt(i32, &buf, .little);
-                i += 4;
-                try program.append(gpa, .{ .Push = v });
+                const r = try readPayload(i32, data, i);
+                i = r.new_i;
+                try program.append(gpa, .{ .Push = r.val });
             },
             12 => {
-                var buf: [8]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..8]);
-                const v = std.mem.readInt(usize, &buf, .little);
-                i += 8;
-                try program.append(gpa, .{ .Jmp = v });
+                const r = try readPayload(usize, data, i);
+                i = r.new_i;
+                try program.append(gpa, .{ .Jmp = r.val });
             },
             13 => {
-                var buf: [8]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..8]);
-                const v = std.mem.readInt(usize, &buf, .little);
-                i += 8;
-                try program.append(gpa, .{ .JmpIfZ = v });
+                const r = try readPayload(usize, data, i);
+                i = r.new_i;
+                try program.append(gpa, .{ .JmpIfZ = r.val });
             },
             14 => try program.append(gpa, .EnabDefPop),
             else => return error.InvalidInstruction,
