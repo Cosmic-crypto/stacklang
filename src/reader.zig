@@ -1,4 +1,5 @@
 const std = @import("std");
+const utils = @import("utils.zig");
 
 pub const Return = struct {
     precomped: bool,
@@ -48,11 +49,7 @@ pub fn read(filename: []const u8, allocator: std.mem.Allocator) anyerror!Return 
         return error.InvalidFileName;
     }
 
-    const base_name = if (is_stlc)
-        filename[0 .. filename.len - 5]
-    else
-        filename[0 .. filename.len - 4];
-    const comp_filename = try std.fmt.allocPrint(allocator, "{s}.stlc", .{base_name});
+    const comp_filename = try utils.compiledFilename(filename, allocator);
     defer allocator.free(comp_filename);
 
     if (std.fs.cwd().openFile(comp_filename, .{})) |comp_file| {
