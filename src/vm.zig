@@ -31,6 +31,10 @@ pub const VM = struct {
         };
     }
 
+    pub fn deinit(self: *VM) void {
+        self.stack.deinit(self.gpa);
+    }
+
     pub fn enab_def_pop(self: *VM) void {
         self.def_pop = if (self.def_pop) false else true;
     }
@@ -117,3 +121,179 @@ pub const VM = struct {
         }
     }
 };
+
+// ---- Tests ----
+
+const testing = std.testing;
+
+fn testVM() VM {
+    return VM.init(testing.allocator);
+}
+
+test "push and pop" {
+    var v = testVM();
+    defer v.deinit();
+    v.push(42);
+    try testing.expectEqual(@as(i32, 42), v.pop());
+}
+
+test "push multiple and pop order" {
+    var v = testVM();
+    defer v.deinit();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    try testing.expectEqual(@as(i32, 3), v.pop());
+    try testing.expectEqual(@as(i32, 2), v.pop());
+    try testing.expectEqual(@as(i32, 1), v.pop());
+}
+
+test "peek does not remove" {
+    var v = testVM();
+    defer v.deinit();
+    v.push(10);
+    try testing.expectEqual(@as(i32, 10), v.peek());
+    try testing.expectEqual(@as(i32, 10), v.peek());
+    try testing.expectEqual(@as(usize, 1), v.sp);
+}
+
+test "enab_def_pop toggles" {
+    var v = testVM();
+    defer v.deinit();
+    try testing.expect(v.def_pop);
+    v.enab_def_pop();
+    try testing.expect(!v.def_pop);
+    v.enab_def_pop();
+    try testing.expect(v.def_pop);
+}
+
+test "run Add instruction" {
+    var v = testVM();
+    defer v.deinit();
+    const prog = [_]Instr{ .{ .Push = 3 }, .{ .Push = 4 }, .Add };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 7), v.pop());
+}
+
+test "run Sub instruction" {
+    var v = testVM();
+    defer v.deinit();
+    const prog = [_]Instr{ .{ .Push = 10 }, .{ .Push = 3 }, .Sub };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 7), v.pop());
+}
+
+test "run Mul instruction" {
+    var v = testVM();
+    defer v.deinit();
+    const prog = [_]Instr{ .{ .Push = 5 }, .{ .Push = 6 }, .Mul };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 30), v.pop());
+}
+
+test "run Div instruction" {
+    var v = testVM();
+    defer v.deinit();
+    const prog = [_]Instr{ .{ .Push = 20 }, .{ .Push = 4 }, .Div };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 5), v.pop());
+}
+
+test "run Pow instruction" {
+    var v = testVM();
+    defer v.deinit();
+    const prog = [_]Instr{ .{ .Push = 2 }, .{ .Push = 10 }, .Pow };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 1024), v.pop());
+}
+
+test "run Dup instruction" {
+    var v = testVM();
+    defer v.deinit();
+    const prog = [_]Instr{ .{ .Push = 7 }, .Dup };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 7), v.pop());
+    try testing.expectEqual(@as(i32, 7), v.pop());
+}
+
+test "run Pop instruction" {
+    var v = testVM();
+    defer v.deinit();
+    const prog = [_]Instr{ .{ .Push = 1 }, .{ .Push = 2 }, .Pop };
+    v.run(&prog);
+    try testing.expectEqual(@as(usize, 1), v.sp);
+    try testing.expectEqual(@as(i32, 1), v.pop());
+}
+
+test "run JmpIfZ jumps when zero" {
+    var v = testVM();
+    defer v.deinit();
+    // Push 0, JmpIfZ to instr 4 (skip Push 99), Push 42
+    const prog = [_]Instr{
+        .{ .Push = 0 },
+        .{ .JmpIfZ = 3 }, // jump to index 3 (ip becomes 3-1=2, then +1=3)
+        .{ .Push = 99 },
+        .{ .Push = 42 },
+    };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 42), v.pop());
+    try testing.expectEqual(@as(usize, 0), v.sp);
+}
+
+test "run JmpIfZ does not jump when nonzero" {
+    var v = testVM();
+    defer v.deinit();
+    const prog = [_]Instr{
+        .{ .Push = 1 },
+        .{ .JmpIfZ = 4 },
+        .{ .Push = 99 },
+    };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 99), v.pop());
+}
+
+test "run EnabDefPop with arithmetic" {
+    var v = testVM();
+    defer v.deinit();
+    // With def_pop off, Add peeks sp-1 for both a and b (same value)
+    const prog = [_]Instr{
+        .{ .Push = 5 },
+        .{ .Push = 3 },
+        .EnabDefPop, // turn off def_pop
+        .Add,        // peeks top (3) twice → pushes 3+3=6
+    };
+    v.run(&prog);
+    // Stack should be: 5, 3, 6
+    try testing.expectEqual(@as(i32, 6), v.pop());
+    try testing.expectEqual(@as(i32, 3), v.pop());
+    try testing.expectEqual(@as(i32, 5), v.pop());
+}
+
+test "run chained arithmetic" {
+    var v = testVM();
+    defer v.deinit();
+    // (2 + 3) * 4 = 20
+    const prog = [_]Instr{
+        .{ .Push = 2 },
+        .{ .Push = 3 },
+        .Add,
+        .{ .Push = 4 },
+        .Mul,
+    };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 20), v.pop());
+}
+
+test "run Jmp instruction" {
+    var v = testVM();
+    defer v.deinit();
+    // Jmp over Push 99
+    const prog = [_]Instr{
+        .{ .Jmp = 2 }, // ip = 2-1=1, then +1=2 → skip index 1
+        .{ .Push = 99 },
+        .{ .Push = 42 },
+    };
+    v.run(&prog);
+    try testing.expectEqual(@as(i32, 42), v.pop());
+    try testing.expectEqual(@as(usize, 0), v.sp);
+}
