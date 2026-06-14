@@ -26,3 +26,59 @@ pub fn parseLine(line: []const u8) !?ParsedLine {
         .val = val_trimmed,
     };
 }
+
+// ---- Tests ----
+
+const testing = std.testing;
+
+test "simple command without value" {
+    const result = (try parseLine("Add")).?;
+    try testing.expectEqualStrings("Add", result.cmd);
+    try testing.expect(result.val == null);
+}
+
+test "command with value" {
+    const result = (try parseLine("Push, 42")).?;
+    try testing.expectEqualStrings("Push", result.cmd);
+    try testing.expectEqualStrings("42", result.val.?);
+}
+
+test "leading and trailing whitespace" {
+    const result = (try parseLine("  Push ,  99  ")).?;
+    try testing.expectEqualStrings("Push", result.cmd);
+    try testing.expectEqualStrings("99", result.val.?);
+}
+
+test "tab whitespace" {
+    const result = (try parseLine("\tPush\t,\t7\t")).?;
+    try testing.expectEqualStrings("Push", result.cmd);
+    try testing.expectEqualStrings("7", result.val.?);
+}
+
+test "comment-only line returns null" {
+    try testing.expect(try parseLine("# this is a comment") == null);
+}
+
+test "empty line returns null" {
+    try testing.expect(try parseLine("") == null);
+    try testing.expect(try parseLine("   ") == null);
+    try testing.expect(try parseLine("\t") == null);
+}
+
+test "inline comment is stripped" {
+    const result = (try parseLine("Push, 5 # push five")).?;
+    try testing.expectEqualStrings("Push", result.cmd);
+    try testing.expectEqualStrings("5", result.val.?);
+}
+
+test "command only before comment" {
+    const result = (try parseLine("Print # prints top")).?;
+    try testing.expectEqualStrings("Print", result.cmd);
+    try testing.expect(result.val == null);
+}
+
+test "negative value" {
+    const result = (try parseLine("Push, -10")).?;
+    try testing.expectEqualStrings("Push", result.cmd);
+    try testing.expectEqualStrings("-10", result.val.?);
+}

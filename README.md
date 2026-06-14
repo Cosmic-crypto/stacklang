@@ -1,44 +1,118 @@
 # Stacklang
 
-Stacklang is a programming language designed for working with stacks. It aims to simplify the handling of stack-based operations, making it easier to implement algorithms and data structures that rely on stacks.
+Stacklang is a stack-based programming language implemented in Zig.
+It compiles `.stl` source files into optimized `.stlc` bytecode and executes them
+on a lightweight virtual machine.
 
 ## Features
-- **Simple Syntax**: The syntax is straightforward, making it easy for beginners to learn.
-- **Stack Operations**: Provides built-in functions for common stack operations like push, pop, and peek.
-- **Performance**: Optimized for speed and efficiency in stack manipulation.
 
-## Installation
-To install Stacklang, clone the repository and build from source:
+- Stack-oriented instruction set: Push, Pop, Dup, Add, Sub, Mul, Div, Pow, and more
+- Compiled bytecode format (`.stlc`) for fast repeated execution
+- Peephole optimizer with constant folding and dead code elimination
+- Conditional and unconditional jumps for control flow
+- Cross-compilation to Linux, macOS, and Windows (x86_64 and ARM64)
+
+## Requirements
+
+- [Zig](https://ziglang.org/download/) 0.15.2 or later
+
+## Building
+
+Build the native debug binary:
 
 ```bash
-git clone https://github.com/Cosmic-crypto/stacklang.git
-cd stacklang
-# build instructions here
+zig build
 ```
-or install a binary file from the releases page, chose the appropriate, OS and system architecture
+
+Build with optimizations:
+
+```bash
+zig build -Doptimize=ReleaseFast
+```
+
+Build release binaries for all supported platforms:
+
+```bash
+zig build release-all
+```
+
+Output binaries are placed in `zig-out/bin/`.
 
 ## Usage
-To run a Stacklang program, use the following command:
+
+Compile and run a Stacklang program:
 
 ```bash
-stacklang your_program.stack
+./zig-out/bin/stacklang program.stl
 ```
 
-## Example
-Here's a simple example of using Stacklang to reverse a string:
+This creates an optimized `program.stlc` bytecode file. Subsequent runs
+with the same filename will load the precompiled bytecode directly,
+skipping the compilation step.
 
-```stacklang
-# Reversing a string
-input: "hello"
-output: "olleh"
+To run precompiled bytecode:
+
+```bash
+./zig-out/bin/stacklang program.stlc
 ```
 
-## Contributing
-Contributions are welcome! Please follow the guidelines outlined in `CONTRIBUTING.md`.
+## Language Reference
+
+Each line contains a single instruction. Comments begin with `#`.
+Instructions that take an operand use a comma separator.
+
+| Instruction     | Description                                     |
+|-----------------|-------------------------------------------------|
+| `Push, <int>`   | Push an integer onto the stack                  |
+| `Pop`           | Remove the top element                          |
+| `PopIdx, <idx>` | Remove the element at a given index             |
+| `Dup`           | Duplicate the top element                       |
+| `Add`           | Pop two values, push their sum                  |
+| `Sub`           | Pop two values, push their difference           |
+| `Mul`           | Pop two values, push their product              |
+| `Div`           | Pop two values, push their quotient             |
+| `Pow`           | Pop two values, push base raised to exponent    |
+| `Print`         | Pop and print the top value                     |
+| `PrintIdx, <i>` | Print the value at stack index `i`              |
+| `PrintAll`      | Print all stack values                          |
+| `Jmp, <line>`   | Unconditional jump to instruction at `<line>`   |
+| `JmpIfZ, <line>`| Pop top; jump to `<line>` if it is zero         |
+| `EnabDefPop`    | Toggle whether arithmetic operations pop operands |
+
+### Example
+
+```
+Push, 3
+Push, 4
+Add
+Print
+```
+
+Output: `7`
+
+## Testing
+
+Run the full test suite:
+
+```bash
+zig build test
+```
+
+## Project Structure
+
+```
+src/
+  main.zig       -- Entry point
+  compiler.zig   -- Source-to-bytecode compiler and peephole optimizer
+  parser.zig     -- Line parser (command + optional operand)
+  reader.zig     -- File reader with .stl/.stlc detection
+  writer.zig     -- Bytecode writer
+  vm.zig         -- Stack-based virtual machine
+  root.zig       -- Library root (re-exports all modules)
+build.zig        -- Build configuration with cross-compilation targets
+compile-script.sh -- Convenience script for release builds
+```
 
 ## License
-Stacklang is licensed under the MIT License. See the LICENSE file for more details.
 
----
-
-For more information, visit our [website](https://www.stacklang.com) or check our [documentation](https://www.stacklang.com/docs).
+MIT License. See the LICENSE file for details.

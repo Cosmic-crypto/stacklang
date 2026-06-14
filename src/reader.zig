@@ -72,3 +72,61 @@ pub fn read(filename: []const u8, allocator: std.mem.Allocator) anyerror!Return 
         };
     }
 }
+
+// ---- Tests ----
+
+const testing = std.testing;
+
+
+test "readlines reads file content" {
+    // Create a temp file, read it, verify
+    const tmp_name = "zig-cache-test-reader.stl";
+    {
+        var f = try std.fs.cwd().createFile(tmp_name, .{});
+        defer f.close();
+        try f.writeAll("Push, 1\nAdd\nPrint\n");
+    }
+    defer std.fs.cwd().deleteFile(tmp_name) catch {};
+
+    var lines = try readlines(tmp_name, testing.allocator);
+    defer {
+        for (lines.items) |line| testing.allocator.free(line);
+        lines.deinit(testing.allocator);
+    }
+    try testing.expectEqual(@as(usize, 3), lines.items.len);
+    try testing.expectEqualStrings("Push, 1", lines.items[0]);
+    try testing.expectEqualStrings("Add", lines.items[1]);
+    try testing.expectEqualStrings("Print", lines.items[2]);
+}
+
+test "read returns precomped when .stlc exists" {
+    const stl_name = "zig-cache-test-precomp.stl";
+    const stlc_name = "zig-cache-test-precomp.stlc";
+    {
+        var f = try std.fs.cwd().createFile(stl_name, .{});
+        defer f.close();
+        try f.writeAll("Push, 1\n");
+    }
+    {
+        var f = try std.fs.cwd().createFile(stlc_name, .{});
+        defer f.close();
+        try f.writeAll("\x0b\x07\x00\x00\x00");
+    }
+    defer std.fs.cwd().deleteFile(stl_name) catch {};
+    defer std.fs.cwd().deleteFile(stlc_name) catch {};
+
+    var ret = try read(stl_name, testing.allocator);
+    defer ret.deinit(testing.allocator);
+    try testing.expect(ret.precomped);
+    try testing.expect(ret.precomped_data != null);
+    try testing.expectEqual(@as(usize, 5), ret.precomped_data.?.len);
+}
+
+test "Return.deinit frees all memory" {
+    var ret = Return{
+        .precomped = false,
+        .precomped_data = null,
+        .lines_array = null,
+    };
+    ret.deinit(testing.allocator); // should not panic
+}
