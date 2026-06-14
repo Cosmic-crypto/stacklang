@@ -3,6 +3,7 @@ const vm = @import("vm.zig");
 const reader = @import("reader.zig");
 const writer = @import("writer.zig");
 const parser = @import("parser.zig");
+const utils = @import("utils.zig");
 
 pub fn compile(filename: []const u8, gpa: std.mem.Allocator) !void {
     var reader_ret: reader.Return = try reader.read(filename, gpa);
@@ -37,14 +38,7 @@ pub fn compile(filename: []const u8, gpa: std.mem.Allocator) !void {
         if (std.mem.eql(u8, cmd, "EnabDefPop")) {
             try compiled_program.append(gpa, @intFromEnum(vm.Instr.EnabDefPop));
         } else if (std.mem.eql(u8, cmd, "Push")) {
-            const vstr: []const u8 = val orelse {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
-            const v: i32 = std.fmt.parseInt(i32, vstr, 10) catch {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
+            const v = parseValInt(i32, val, &error_lines, line_idx, gpa) orelse continue;
             try compiled_program.append(gpa, @intFromEnum(vm.Instr.Push));
             try writeInt(&compiled_program, v, gpa);
         } else if (std.mem.eql(u8, cmd, "Add")) {
@@ -62,14 +56,7 @@ pub fn compile(filename: []const u8, gpa: std.mem.Allocator) !void {
         } else if (std.mem.eql(u8, cmd, "PrintAll")) {
             try compiled_program.append(gpa, @intFromEnum(vm.Instr.PrintAll));
         } else if (std.mem.eql(u8, cmd, "PrintIdx")) {
-            const vstr: []const u8 = val orelse {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
-            const v: usize = std.fmt.parseUnsigned(usize, vstr, 10) catch {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
+            const v = parseValInt(usize, val, &error_lines, line_idx, gpa) orelse continue;
             try compiled_program.append(gpa, @intFromEnum(vm.Instr.PrintIdx));
             try writeInt(&compiled_program, v, gpa);
         } else if (std.mem.eql(u8, cmd, "Dup")) {
@@ -77,36 +64,15 @@ pub fn compile(filename: []const u8, gpa: std.mem.Allocator) !void {
         } else if (std.mem.eql(u8, cmd, "Pop")) {
             try compiled_program.append(gpa, @intFromEnum(vm.Instr.Pop));
         } else if (std.mem.eql(u8, cmd, "PopIdx")) {
-            const target: []const u8 = val orelse {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
-            const idx: usize = std.fmt.parseInt(usize, target, 10) catch {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
+            const idx = parseValInt(usize, val, &error_lines, line_idx, gpa) orelse continue;
             try compiled_program.append(gpa, @intFromEnum(vm.Instr.PopIdx));
             try writeInt(&compiled_program, idx, gpa);
         } else if (std.mem.eql(u8, cmd, "Jmp")) {
-            const target: []const u8 = val orelse {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
-            const idx: usize = std.fmt.parseInt(usize, target, 10) catch {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
+            const idx = parseValInt(usize, val, &error_lines, line_idx, gpa) orelse continue;
             try compiled_program.append(gpa, @intFromEnum(vm.Instr.Jmp));
             try writeInt(&compiled_program, idx, gpa);
         } else if (std.mem.eql(u8, cmd, "JmpIfZ")) {
-            const target: []const u8 = val orelse {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
-            const idx: usize = std.fmt.parseInt(usize, target, 10) catch {
-                try error_lines.append(gpa, line_idx);
-                continue;
-            };
+            const idx = parseValInt(usize, val, &error_lines, line_idx, gpa) orelse continue;
             try compiled_program.append(gpa, @intFromEnum(vm.Instr.JmpIfZ));
             try writeInt(&compiled_program, idx, gpa);
         } else {
@@ -120,6 +86,25 @@ pub fn compile(filename: []const u8, gpa: std.mem.Allocator) !void {
     }
 
     try writer.writeCompiled(filename, compiled_program.items, gpa);
+}
+
+/// Parses val as an integer of type T, recording an error if val is missing or unparsable.
+/// Returns null on failure so the caller can `continue`.
+fn parseValInt(
+    comptime T: type,
+    val: ?[]const u8,
+    error_lines: *std.ArrayList(usize),
+    line_idx: usize,
+    gpa: std.mem.Allocator,
+) ?T {
+    const vstr: []const u8 = val orelse {
+        error_lines.append(gpa, line_idx) catch @panic("OOM");
+        return null;
+    };
+    return std.fmt.parseInt(T, vstr, 10) catch {
+        error_lines.append(gpa, line_idx) catch @panic("OOM");
+        return null;
+    };
 }
 
 fn writeInt(list: *std.ArrayList(u8), value: anytype, gpa: std.mem.Allocator) !void {
@@ -152,44 +137,14 @@ fn deserialize(data: []const u8, gpa: std.mem.Allocator) ![]vm.Instr {
             3 => try program.append(gpa, .Div),
             4 => try program.append(gpa, .Pow),
             5 => try program.append(gpa, .Print),
-            6 => {
-                var buf: [8]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..8]);
-                const v = std.mem.readInt(usize, &buf, .little);
-                i += 8;
-                try program.append(gpa, .{ .PrintIdx = v });
-            },
+            6 => try program.append(gpa, .{ .PrintIdx = utils.readIntAdvance(usize, data, &i) }),
             7 => try program.append(gpa, .PrintAll),
             8 => try program.append(gpa, .Dup),
             9 => try program.append(gpa, .Pop),
-            10 => {
-                var buf: [8]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..8]);
-                const v = std.mem.readInt(usize, &buf, .little);
-                i += 8;
-                try program.append(gpa, .{ .PopIdx = v });
-            },
-            11 => {
-                var buf: [4]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..4]);
-                const v = std.mem.readInt(i32, &buf, .little);
-                i += 4;
-                try program.append(gpa, .{ .Push = v });
-            },
-            12 => {
-                var buf: [8]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..8]);
-                const v = std.mem.readInt(usize, &buf, .little);
-                i += 8;
-                try program.append(gpa, .{ .Jmp = v });
-            },
-            13 => {
-                var buf: [8]u8 = undefined;
-                @memcpy(buf[0..], data[i..][0..8]);
-                const v = std.mem.readInt(usize, &buf, .little);
-                i += 8;
-                try program.append(gpa, .{ .JmpIfZ = v });
-            },
+            10 => try program.append(gpa, .{ .PopIdx = utils.readIntAdvance(usize, data, &i) }),
+            11 => try program.append(gpa, .{ .Push = utils.readIntAdvance(i32, data, &i) }),
+            12 => try program.append(gpa, .{ .Jmp = utils.readIntAdvance(usize, data, &i) }),
+            13 => try program.append(gpa, .{ .JmpIfZ = utils.readIntAdvance(usize, data, &i) }),
             14 => try program.append(gpa, .EnabDefPop),
             else => return error.InvalidInstruction,
         }

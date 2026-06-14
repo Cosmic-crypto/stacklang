@@ -55,37 +55,40 @@ pub const VM = struct {
         return self.stack.items[self.sp - 1];
     }
 
+    /// Pops or peeks two operands (based on def_pop), applies `op`, and pushes the result.
+    fn binOp(self: *VM, comptime op: fn (i32, i32) i32) void {
+        const b: i32 = if (self.def_pop) self.pop() else self.peek();
+        const a: i32 = if (self.def_pop) self.pop() else self.peek();
+        self.push(op(a, b));
+    }
+
+    fn addOp(_a: i32, _b: i32) i32 {
+        return _a + _b;
+    }
+    fn subOp(_a: i32, _b: i32) i32 {
+        return _a - _b;
+    }
+    fn mulOp(_a: i32, _b: i32) i32 {
+        return _a * _b;
+    }
+    fn divOp(_a: i32, _b: i32) i32 {
+        return @divExact(_a, _b);
+    }
+    fn powOp(_a: i32, _b: i32) i32 {
+        return std.math.pow(i32, _a, _b);
+    }
+
     pub fn run(self: *VM, program: []const Instr) void {
         var ip: usize = 0;
         while (ip < program.len) {
             const instr = program[ip];
             switch (instr) {
                 .Push => |v| self.push(v),
-                .Add => {
-                    const b: i32 = if (self.def_pop) self.pop() else self.peek();
-                    const a: i32 = if (self.def_pop) self.pop() else self.peek();
-                    self.push(a + b);
-                },
-                .Sub => {
-                    const b: i32 = if (self.def_pop) self.pop() else self.peek();
-                    const a: i32 = if (self.def_pop) self.pop() else self.peek();
-                    self.push(a - b);
-                },
-                .Mul => {
-                    const b: i32 = if (self.def_pop) self.pop() else self.peek();
-                    const a: i32 = if (self.def_pop) self.pop() else self.peek();
-                    self.push(a * b);
-                },
-                .Div => {
-                    const b: i32 = if (self.def_pop) self.pop() else self.peek();
-                    const a: i32 = if (self.def_pop) self.pop() else self.peek();
-                    self.push(@divExact(a, b));
-                },
-                .Pow => {
-                    const b: i32 = if (self.def_pop) self.pop() else self.peek();
-                    const a: i32 = if (self.def_pop) self.pop() else self.peek();
-                    self.push(std.math.pow(i32, a, b));
-                },
+                .Add => self.binOp(addOp),
+                .Sub => self.binOp(subOp),
+                .Mul => self.binOp(mulOp),
+                .Div => self.binOp(divOp),
+                .Pow => self.binOp(powOp),
                 .Print => {
                     const val: i32 = if (self.def_pop) self.pop() else self.peek();
                     std.debug.print("{}\n", .{val});
