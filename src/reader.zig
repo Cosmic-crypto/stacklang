@@ -57,7 +57,8 @@ pub fn read(filename: []const u8, allocator: std.mem.Allocator) anyerror!Return 
 
     if (std.fs.cwd().openFile(comp_filename, .{})) |comp_file| {
         defer comp_file.close();
-        const data = try comp_file.readToEndAlloc(allocator, std.math.maxInt(usize));
+        const max_file_size = 64 * 1024 * 1024; // 64 MiB
+        const data = try comp_file.readToEndAlloc(allocator, max_file_size);
         return Return{
             .precomped = true,
             .precomped_data = data,

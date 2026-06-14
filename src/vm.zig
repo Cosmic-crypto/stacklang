@@ -78,6 +78,7 @@ pub const VM = struct {
                 },
                 .Div => {
                     const b: i32 = if (self.def_pop) self.pop() else self.peek();
+                    if (b == 0) @panic("Division by zero");
                     const a: i32 = if (self.def_pop) self.pop() else self.peek();
                     self.push(@divExact(a, b));
                 },
@@ -91,6 +92,7 @@ pub const VM = struct {
                     std.debug.print("{}\n", .{val});
                 },
                 .PrintIdx => |v| {
+                    if (v >= self.sp) @panic("PrintIdx: index out of bounds");
                     const val: i32 = self.stack.items[v];
                     std.debug.print("{}", .{val});
                 },
@@ -105,9 +107,17 @@ pub const VM = struct {
                     self.push(val);
                 },
                 .Pop => _ = self.pop(),
-                .PopIdx => |idx| _ = self.stack.orderedRemove(idx),
-                .Jmp => |target| ip = target - 1,
+                .PopIdx => |idx| {
+                    if (idx >= self.sp) @panic("PopIdx: index out of bounds");
+                    _ = self.stack.orderedRemove(idx);
+                    self.sp -= 1;
+                },
+                .Jmp => |target| {
+                    if (target == 0 or target > program.len) @panic("Jmp: target out of bounds");
+                    ip = target - 1;
+                },
                 .JmpIfZ => |target| {
+                    if (target == 0 or target > program.len) @panic("JmpIfZ: target out of bounds");
                     const val: i32 = self.pop();
                     if (val == 0) ip = target - 1;
                 },
