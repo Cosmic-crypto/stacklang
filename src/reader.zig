@@ -1,5 +1,11 @@
 const std = @import("std");
 
+pub const ReaderError = error{
+    InvalidFileName,
+    OutOfMemory,
+    IoError,
+};
+
 pub const Return = struct {
     precomped: bool,
     precomped_data: ?[]const u8,
@@ -12,7 +18,7 @@ pub const Return = struct {
             for (arr.items) |line| {
                 allocator.free(line);
             }
-            arr.deinit(allocator);
+            arr.deinit();
         }
         if (self.precomped_data) |data| {
             allocator.free(data);
@@ -20,31 +26,46 @@ pub const Return = struct {
     }
 };
 
-pub fn readlines(filename: []const u8, allocator: std.mem.Allocator) anyerror!std.ArrayList([]const u8) {
-    const file: std.fs.File = try std.fs.cwd().openFile(filename, .{ .mode = .read_only });
+pub fn readlines(filename: []const u8, allocator: std.mem.Allocator) !std.ArrayList([]const u8) {
+    const file: std.fs.File = std.fs.cwd().openFile(filename, .{ .mode = .read_only }) catch |err| {
+        std.log.err("Failed to open file '{s}': {}", .{ filename, err });
+        return error.IoError;
+    };
     defer file.close();
 
-    var reader = file.deprecatedReader();
+    var buf_reader = std.io.bufferedReader(file.reader());
+    var reader = buf_reader.reader();
     var line_buf: [4096]u8 = undefined;
 
-    var lines: std.ArrayList([]const u8) = std.ArrayList([]const u8).initCapacity(allocator, 1) catch @panic("OOM");
+    var lines = std.ArrayList([]const u8).init(allocator);
 
     while (true) {
-        const line = reader.readUntilDelimiter(&line_buf, '\n') catch break;
+        const line = reader.readUntilDelimiter(&line_buf, '\n') catch |err| switch (err) {
+            error.EndOfStream => break,
+            else => {
+                std.log.err("I/O error while reading '{s}': {}", .{ filename, err });
+                return error.IoError;
+            },
+        };
         if (line.len == 0) continue;
-        const line_copy = try allocator.alloc(u8, line.len);
+        const line_copy = allocator.alloc(u8, line.len) catch {
+            return error.OutOfMemory;
+        };
         std.mem.copyForwards(u8, line_copy, line);
-        try lines.append(allocator, line_copy);
+        lines.append(line_copy) catch {
+            allocator.free(line_copy);
+            return error.OutOfMemory;
+        };
     }
 
     return lines;
 }
 
-pub fn read(filename: []const u8, allocator: std.mem.Allocator) anyerror!Return {
+pub fn read(filename: []const u8, allocator: std.mem.Allocator) !Return {
     const is_stl = filename.len >= 4 and std.mem.eql(u8, filename[filename.len - 4 ..], ".stl");
     const is_stlc = filename.len >= 5 and std.mem.eql(u8, filename[filename.len - 5 ..], ".stlc");
     if (!is_stl and !is_stlc) {
-        std.log.err("Please make, the file end in: .stl", .{});
+        std.log.err("Invalid file extension: expected '.stl' or '.stlc', got '{s}'", .{filename});
         return error.InvalidFileName;
     }
 
@@ -52,12 +73,17 @@ pub fn read(filename: []const u8, allocator: std.mem.Allocator) anyerror!Return 
         filename[0 .. filename.len - 5]
     else
         filename[0 .. filename.len - 4];
-    const comp_filename = try std.fmt.allocPrint(allocator, "{s}.stlc", .{base_name});
+    const comp_filename = std.fmt.allocPrint(allocator, "{s}.stlc", .{base_name}) catch {
+        return error.OutOfMemory;
+    };
     defer allocator.free(comp_filename);
 
     if (std.fs.cwd().openFile(comp_filename, .{})) |comp_file| {
         defer comp_file.close();
-        const data = try comp_file.readToEndAlloc(allocator, std.math.maxInt(usize));
+        const data = comp_file.readToEndAlloc(allocator, std.math.maxInt(usize)) catch |err| {
+            std.log.err("Failed to read compiled file '{s}': {}", .{ comp_filename, err });
+            return error.IoError;
+        };
         return Return{
             .precomped = true,
             .precomped_data = data,
